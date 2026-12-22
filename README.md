@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/header-cubes.svg" width="100%" alt="chvdbhcx-del">
+  <img src="assets/header-honey.webp" width="100%" alt="chvdbhcx-del">
 </p>
 
 <h2 align="center">Activity</h2>
