@@ -123,24 +123,6 @@ const start = (data) => {
 
   const geometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.7 });
-  // A thin darker outline on every face separates neighbouring bars. Its width
-  // is set in screen pixels, and it fades on bars that are only a few pixels big.
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vFace;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFace = uv;");
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vFace;")
-      .replace(
-        "#include <opaque_fragment>",
-        `vec2 facePixel = max(fwidth(vFace), vec2(1e-5));
-        vec2 toEdge = min(vFace, 1.0 - vFace) / facePixel;
-        float outline = 1.0 - smoothstep(1.4, 2.6, min(toEdge.x, toEdge.y));
-        float roomy = smoothstep(6.0, 22.0, 1.0 / max(facePixel.x, facePixel.y));
-        outgoingLight *= 1.0 - 0.5 * outline * roomy;
-        #include <opaque_fragment>`,
-      );
-  };
   const bars = new THREE.InstancedMesh(geometry, material, data.days.length);
   bars.frustumCulled = false;
   scene.add(bars);
