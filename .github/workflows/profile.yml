@@ -44,6 +44,8 @@ jobs:
           npm ci --ignore-scripts --prefix src/.github/site
           npm run build --prefix src/.github/site
           cp -r src/.github/site/public/. dist/
+          # A new address for every version, or browsers mix it with a cached one.
+          sed -i -E "s/(app\.js|style\.css)\"/\1?v=${GITHUB_SHA::8}\"/" dist/index.html
           node src/.github/site/data.mjs "$GITHUB_REPOSITORY_OWNER" dist/data.json
           touch dist/.nojekyll
 
