@@ -94,6 +94,8 @@ const start = (data) => {
   controls.enableDamping = !calm.matches;
   controls.maxPolarAngle = Math.PI / 2 - 0.06;
   controls.minDistance = 7;
+  // Zoom is done below: the built-in one jumps and has no inertia.
+  controls.enableZoom = false;
 
   const lastWeek = data.days.at(-1).week;
   const maxValue = Math.max(1, ...data.days.map((d) => d.value));
@@ -113,6 +115,8 @@ const start = (data) => {
   let selected = -1;
   let grownAt = 0;
   let growing = true;
+  // How much zoom is still to be played, as a logarithm of the distance.
+  let zoomLeft = 0;
   let dirty = true;
   const matrix = new THREE.Matrix4();
   const color = new THREE.Color();
@@ -193,7 +197,10 @@ const start = (data) => {
   };
 
   // Centres the whole period and fits it into a window of any shape.
-  const resetView = () => {
+  let flight = null;
+  const resetView = (smooth = false) => {
+    const from = { position: camera.position.clone(), target: controls.target.clone() };
+    zoomLeft = 0;
     const width = ((lastWeek - shown[0].week + 1) * GAP) / 2;
     const top = Math.max(...shown.map(heightOf));
     const corners = [-width - 3, width].flatMap((x) =>
@@ -227,7 +234,23 @@ const start = (data) => {
     }
     camera.position.copy(direction).multiplyScalar(distance).add(controls.target);
     controls.maxDistance = distance * 2;
+    flight = null;
+    if (smooth && !calm.matches) {
+      const to = { position: camera.position.clone(), target: controls.target.clone() };
+      flight = { from, to, startedAt: performance.now() };
+      camera.position.copy(from.position);
+      controls.target.copy(from.target);
+    }
     controls.update();
+    dirty = true;
+  };
+  const fly = (now) => {
+    if (!flight) return;
+    const t = Math.min(1, (now - flight.startedAt) / 700);
+    const eased = 1 - (1 - t) ** 4;
+    camera.position.lerpVectors(flight.from.position, flight.to.position, eased);
+    controls.target.lerpVectors(flight.from.target, flight.to.target, eased);
+    if (t === 1) flight = null;
     dirty = true;
   };
 
@@ -297,7 +320,7 @@ const start = (data) => {
     showTip();
   };
 
-  const setRange = (weeks) => {
+  const setRange = (weeks, smooth = true) => {
     selected = -1;
     tip.hidden = true;
     shown = data.days.filter((d) => d.week > lastWeek - weeks);
@@ -305,7 +328,7 @@ const start = (data) => {
     showStats(shown);
     paint();
     drawLabels();
-    resetView();
+    resetView(smooth);
     grownAt = performance.now();
     growing = !calm.matches;
     build(growing ? 0 : 1);
@@ -326,7 +349,7 @@ const start = (data) => {
     return ray.intersectObject(bars)[0]?.instanceId ?? -1;
   };
   let down = null;
-  canvas.addEventListener("pointerdown", (e) => (down = [e.clientX, e.clientY]));
+  canvas.addEventListener("pointerdown", (e) => (down = e.isPrimary ? [e.clientX, e.clientY] : null));
   canvas.addEventListener("pointermove", (e) => {
     if (e.pointerType === "touch" || e.buttons) return;
     const index = pick(e);
@@ -340,20 +363,104 @@ const start = (data) => {
     if (e.pointerType === "touch" && !moved) select(pick(e));
   });
 
-  const zoom = (factor) => {
-    const offset = camera.position.clone().sub(controls.target);
-    const length = THREE.MathUtils.clamp(
-      offset.length() * factor,
-      controls.minDistance,
-      controls.maxDistance,
+  // Zoom is added to a reserve and played back with a slowdown, so a wheel,
+  // a button and a pinch all glide to a stop.
+  const ZOOM_GLIDE = 5.5;
+  const anchor = new THREE.Vector3();
+  const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const aim = (x, y) => {
+    const box = canvas.getBoundingClientRect();
+    pointer.set(((x - box.left) / box.width) * 2 - 1, 1 - ((y - box.top) / box.height) * 2);
+    ray.setFromCamera(pointer, camera);
+    const reach = camera.position.distanceTo(controls.target) * 1.6;
+    const hit = ray.ray.intersectPlane(ground, anchor);
+    if (!hit || hit.distanceTo(camera.position) > reach) anchor.copy(controls.target);
+  };
+  const zoom = (amount) => {
+    flight = null;
+    const now = Math.log(camera.position.distanceTo(controls.target));
+    zoomLeft = THREE.MathUtils.clamp(
+      zoomLeft + amount,
+      Math.log(controls.minDistance) - now,
+      Math.log(controls.maxDistance) - now,
     );
-    camera.position.copy(controls.target).add(offset.setLength(length));
-    controls.update();
+  };
+  const playZoom = (seconds) => {
+    if (!zoomLeft) return;
+    let step = zoomLeft * (calm.matches ? 1 : 1 - Math.exp(-ZOOM_GLIDE * seconds));
+    if (Math.abs(zoomLeft - step) < 0.0005) step = zoomLeft;
+    zoomLeft -= step;
+    // Scaling around the anchor keeps the point under the cursor in place.
+    const scale = Math.exp(step);
+    const before = controls.target.clone();
+    controls.target.sub(anchor).multiplyScalar(scale).add(anchor);
+    camera.position.sub(anchor).multiplyScalar(scale).add(anchor);
+    // Do not let the graph drift out of the window.
+    const edge = ((lastWeek - shown[0].week + 1) * GAP) / 2;
+    const free = controls.target.clone();
+    const inside = (v, limit, old) => {
+      const most = Math.max(limit, Math.abs(old));
+      return THREE.MathUtils.clamp(v, -most, most);
+    };
+    controls.target.x = inside(free.x, edge, before.x);
+    controls.target.z = inside(free.z, 5 * GAP, before.z);
+    camera.position.add(controls.target).sub(free);
     dirty = true;
   };
-  $("#in").onclick = () => zoom(0.75);
-  $("#out").onclick = () => zoom(1 / 0.75);
-  $("#reset").onclick = resetView;
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const pixels = e.deltaY * [1, 33, 400][e.deltaMode];
+      // A trackpad pinch comes as a wheel with Ctrl and small steps.
+      const amount = e.ctrlKey ? pixels * 0.012 : pixels * 0.0022;
+      aim(e.clientX, e.clientY);
+      zoom(THREE.MathUtils.clamp(amount, -0.45, 0.45));
+    },
+    { passive: false },
+  );
+
+  const fingers = new Map();
+  let pinch = null;
+  const spread = () => {
+    const [a, b] = [...fingers.values()];
+    return { size: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+  canvas.addEventListener("pointerdown", (e) => {
+    flight = null;
+    zoomLeft = 0;
+    if (e.pointerType !== "touch") return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pinch = fingers.size === 2 ? { size: spread().size, speed: 0, at: e.timeStamp } : null;
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!pinch) return;
+    const { size, x, y } = spread();
+    if (size < 10 || pinch.size < 10) return;
+    const change = Math.log(pinch.size / size);
+    const seconds = Math.max(0.004, (e.timeStamp - pinch.at) / 1000);
+    aim(x, y);
+    zoom(change);
+    pinch = { size, speed: pinch.speed * 0.7 + (change / seconds) * 0.3, at: e.timeStamp };
+  });
+  const lift = (e) => {
+    if (!fingers.delete(e.pointerId) || !pinch) return;
+    // A quick pinch keeps going for a moment after the fingers leave.
+    if (e.timeStamp - pinch.at < 80) zoom(THREE.MathUtils.clamp(pinch.speed * 0.16, -0.7, 0.7));
+    pinch = null;
+  };
+  canvas.addEventListener("pointerup", lift);
+  canvas.addEventListener("pointercancel", lift);
+
+  const zoomCentre = (amount) => {
+    anchor.copy(controls.target);
+    zoom(amount);
+  };
+  $("#in").onclick = () => zoomCentre(-0.42);
+  $("#out").onclick = () => zoomCentre(0.42);
+  $("#reset").onclick = () => resetView(true);
   for (const button of document.querySelectorAll("[data-weeks]")) {
     button.onclick = () => setRange(Number(button.dataset.weeks));
   }
@@ -362,8 +469,8 @@ const start = (data) => {
     if (step) {
       const next = selected < 0 ? shown.length - 1 : selected + step;
       if (shown[next]) select(next);
-    } else if (e.key === "+" || e.key === "=") zoom(0.75);
-    else if (e.key === "-") zoom(1 / 0.75);
+    } else if (e.key === "+" || e.key === "=") zoomCentre(-0.42);
+    else if (e.key === "-") zoomCentre(0.42);
     else if (e.key === "Escape") select(-1);
     else return;
     e.preventDefault();
@@ -385,8 +492,14 @@ const start = (data) => {
     dirty = true;
   }).observe(canvas);
 
-  setRange(26);
+  setRange(26, false);
+  let lastFrame = performance.now();
   renderer.setAnimationLoop(() => {
+    const now = performance.now();
+    const seconds = Math.min(0.1, (now - lastFrame) / 1000);
+    lastFrame = now;
+    fly(now);
+    playZoom(seconds);
     if (growing) {
       const progress = (performance.now() - grownAt) / 1100;
       build(Math.min(1, progress));

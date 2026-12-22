@@ -23,12 +23,6 @@ jobs:
         with:
           path: src
           persist-credentials: false
-      - name: Draw Bomberman
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          npm ci --ignore-scripts --prefix src/.github/bomberman
-          node src/.github/bomberman/generate.mjs "$GITHUB_REPOSITORY_OWNER" dist
 
       # v0.9.3, writes to profile-3d-contrib/
       - uses: yoshi389111/github-profile-3d-contrib@7d95e7d4cdc028dd1e1cbd957d65f35efb12ae39
@@ -38,6 +32,7 @@ jobs:
           SETTING_JSON: src/.github/graph3d/settings.json
       - name: Collect the pictures
         run: |
+          mkdir dist
           mv profile-3d-contrib/light.svg dist/graph3d.svg
           mv profile-3d-contrib/dark.svg dist/graph3d-dark.svg
 
