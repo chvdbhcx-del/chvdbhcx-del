@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild app.js --bundle --minify --format=esm --outfile=public/app.js"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.188.0"
+  }
+}

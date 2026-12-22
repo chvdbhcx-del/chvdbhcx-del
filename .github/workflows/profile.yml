@@ -41,6 +41,17 @@ jobs:
           mv profile-3d-contrib/light.svg dist/graph3d.svg
           mv profile-3d-contrib/dark.svg dist/graph3d-dark.svg
 
+      # The interactive graph, GitHub Pages serves it from the output branch.
+      - name: Build the interactive graph
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          npm ci --ignore-scripts --prefix src/.github/site
+          npm run build --prefix src/.github/site
+          cp -r src/.github/site/public/. dist/
+          node src/.github/site/data.mjs "$GITHUB_REPOSITORY_OWNER" dist/data.json
+          touch dist/.nojekyll
+
       # The output branch holds only the latest pictures, without history.
       - name: Publish to the output branch
         working-directory: dist
@@ -48,7 +59,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git init -q -b output
-          git add bomberman.svg bomberman-dark.svg graph3d.svg graph3d-dark.svg
+          git add .
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
               commit -q -m "Update profile pictures"

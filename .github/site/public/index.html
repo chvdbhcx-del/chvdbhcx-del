@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>График активности chvdbhcx-del</title>
+<meta name="description" content="Интерактивный 3D-график активности на GitHub">
+<meta name="color-scheme" content="dark light">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <div>
+    <h1>График активности</h1>
+    <a id="profile" href="https://github.com/chvdbhcx-del">chvdbhcx-del на GitHub</a>
+  </div>
+  <div class="ranges" role="group" aria-label="Период">
+    <button data-weeks="53" aria-pressed="false">Год</button>
+    <button data-weeks="26" aria-pressed="true">Полгода</button>
+    <button data-weeks="13" aria-pressed="false">3 месяца</button>
+    <button data-weeks="5" aria-pressed="false">Месяц</button>
+  </div>
+</header>
+<dl id="stats"></dl>
+<main>
+  <canvas id="scene" tabindex="0" aria-label="3D-график. Стрелками выбирается день, плюс и минус меняют масштаб."></canvas>
+  <div id="tip" role="status" hidden></div>
+  <div class="zoom">
+    <button id="in" aria-label="Приблизить">+</button>
+    <button id="out" aria-label="Отдалить">−</button>
+    <button id="reset" aria-label="Вернуть вид">⟲</button>
+  </div>
+  <p id="hint"></p>
+  <p id="message" hidden></p>
+</main>
+</body>
+</html>
