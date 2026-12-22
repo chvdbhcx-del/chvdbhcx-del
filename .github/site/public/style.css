@@ -29,6 +29,12 @@ canvas.over{cursor:pointer}
 #tip ul{list-style:none;margin:7px 0 0;padding:7px 0 0;border-top:1px solid var(--line);font-size:13px}
 #tip li{display:flex;justify-content:space-between;gap:18px}
 #tip li i{font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}
+#month{position:absolute;top:8px;left:50%;transform:translateX(-50%);display:flex;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+#month b{min-width:140px;text-align:center;font-weight:800}
+#month button{width:44px;height:42px;font-size:22px;line-height:1}
+#month button:hover:enabled{background:var(--line)}
+#month button:disabled{opacity:.3;cursor:default}
+#month button:focus-visible{outline-offset:-3px}
 .zoom{position:absolute;right:16px;bottom:max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .zoom button{width:44px;height:44px;font-size:21px}
 .zoom button:hover{background:var(--line)}

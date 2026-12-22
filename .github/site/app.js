@@ -12,8 +12,15 @@ const COLORS = {
   dark: ["#21262d", "#7a470d", "#b56a11", "#ec9320", "#ffcf70"],
   light: ["#e4e8ec", "#ffdf9e", "#ffc04d", "#e0861a", "#a4500a"],
 };
+// Day numbers on top of the bars, one colour for each bar colour.
+const INK = {
+  dark: ["#8b949e", "#ffffff", "#ffffff", "#2b1703", "#2b1703"],
+  light: ["#59636e", "#2b1703", "#2b1703", "#2b1703", "#ffffff"],
+};
 const MAX_HEIGHT = 9;
 const BASE_HEIGHT = 0.18;
+// Lower bars in the calendar, so that they do not hide the numbers behind.
+const MONTH_HEIGHT = 1.8;
 const GAP = 1.16;
 
 const plural = new Intl.PluralRules("ru");
@@ -24,6 +31,12 @@ const utc = (options) => new Intl.DateTimeFormat("ru", { timeZone: "UTC", ...opt
 const longDate = utc({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const shortDate = utc({ day: "numeric", month: "long" });
 const monthName = utc({ month: "short" });
+const fullMonth = utc({ month: "long" });
+const DAY = 864e5;
+// Weeks start on Monday in the calendar, unlike in the GitHub graph.
+const mondayFirst = (d) => (d.weekday + 6) % 7;
+const mondayOf = (d) => d.date.getTime() - mondayFirst(d) * DAY;
+const monthKey = (d) => d.iso.slice(0, 7);
 
 const fail = (text) => {
   $("#message").textContent = text;
@@ -82,11 +95,14 @@ const showStats = (days) => {
 
 const start = (data) => {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  // At least two samples per pixel: on an ordinary monitor the slanted edges
+  // and the labels look blurred without it.
+  const sharpen = () => renderer.setPixelRatio(Math.min(3, Math.max(2, devicePixelRatio)));
+  sharpen();
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 600);
-  scene.add(new THREE.HemisphereLight("#ffffff", "#8a7a66", 2.1));
-  const sun = new THREE.DirectionalLight("#fff3dd", 2.2);
+  scene.add(new THREE.HemisphereLight("#ffffff", "#6b5d4c", 1.7));
+  const sun = new THREE.DirectionalLight("#fff3dd", 2.6);
   sun.position.set(-14, 30, 22);
   scene.add(sun);
 
@@ -101,16 +117,44 @@ const start = (data) => {
   const maxValue = Math.max(1, ...data.days.map((d) => d.value));
   const active = data.days.map((d) => d.value).filter(Boolean).sort((a, b) => a - b);
   // Quiet days stay visible next to the busiest ones.
-  const heightOf = (d) => BASE_HEIGHT + MAX_HEIGHT * (d.value / maxValue) ** 0.6;
+  const heightOf = (d) =>
+    BASE_HEIGHT +
+    (month ? MONTH_HEIGHT * (d.value / monthMax) : MAX_HEIGHT * (d.value / maxValue) ** 0.6);
 
   const geometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const material = new THREE.MeshStandardMaterial({ roughness: 0.55 });
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.7 });
+  // A thin darker outline on every face separates neighbouring bars. Its width
+  // is set in screen pixels, and it fades on bars that are only a few pixels big.
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vFace;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFace = uv;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vFace;")
+      .replace(
+        "#include <opaque_fragment>",
+        `vec2 facePixel = max(fwidth(vFace), vec2(1e-5));
+        vec2 toEdge = min(vFace, 1.0 - vFace) / facePixel;
+        float outline = 1.0 - smoothstep(1.4, 2.6, min(toEdge.x, toEdge.y));
+        float roomy = smoothstep(6.0, 22.0, 1.0 / max(facePixel.x, facePixel.y));
+        outgoingLight *= 1.0 - 0.5 * outline * roomy;
+        #include <opaque_fragment>`,
+      );
+  };
   const bars = new THREE.InstancedMesh(geometry, material, data.days.length);
   bars.frustumCulled = false;
   scene.add(bars);
   const labels = new THREE.Group();
   scene.add(labels);
 
+  // Whole months only: the first one in the data usually starts in the middle.
+  const months = [
+    ...new Set(data.days.filter((d) => d.date.getUTCDate() === 1).map(monthKey)),
+  ];
+  if (!months.length) months.push(monthKey(data.days.at(-1)));
+  let month = null; // "2026-12" while the calendar is open
+  let monthMax = 1;
+  let rows = 1;
   let shown = [];
   let selected = -1;
   let grownAt = 0;
@@ -121,10 +165,11 @@ const start = (data) => {
   const matrix = new THREE.Matrix4();
   const color = new THREE.Color();
   const palette = () => COLORS[light.matches ? "light" : "dark"];
-  const place = (d) => ({
-    x: (d.week - (shown[0].week + lastWeek) / 2) * GAP,
-    z: (d.weekday - 3) * GAP,
-  });
+  const rowOf = (d) => Math.round((mondayOf(d) - mondayOf(shown[0])) / (7 * DAY));
+  const place = (d) =>
+    month
+      ? { x: (mondayFirst(d) - 3) * GAP, z: (rowOf(d) - (rows - 1) / 2) * GAP }
+      : { x: (d.week - (shown[0].week + lastWeek) / 2) * GAP, z: (d.weekday - 3) * GAP };
 
   const paint = () => {
     shown.forEach((d, i) => {
@@ -139,40 +184,44 @@ const start = (data) => {
   const build = (progress) => {
     shown.forEach((d, i) => {
       const { x, z } = place(d);
-      const delay = ((d.week - shown[0].week) / 53) * 0.5;
+      const delay = month ? rowOf(d) * 0.05 : ((d.week - shown[0].week) / 53) * 0.5;
       const t = Math.min(1, Math.max(0, (progress - delay) / 0.5));
       const height = BASE_HEIGHT + (heightOf(d) - BASE_HEIGHT) * (1 - (1 - t) ** 3);
       matrix.makeScale(1, height, 1).setPosition(x, 0, z);
       bars.setMatrixAt(i, matrix);
+      if (numbers[i]) numbers[i].position.y = height + 0.01;
     });
     bars.instanceMatrix.needsUpdate = true;
     bars.computeBoundingSphere();
     dirty = true;
   };
 
-  const label = (text, x, z, align) => {
-    const size = 96;
+  const label = (text, x, z, align, ink) => {
+    const centred = align === "center";
     const picture = document.createElement("canvas");
-    picture.width = 256;
-    picture.height = 128;
+    picture.width = centred ? 256 : 512;
+    picture.height = 256;
     const pen = picture.getContext("2d");
-    pen.font = `700 ${size * 0.72}px Nunito, sans-serif`;
-    pen.fillStyle = getComputedStyle(document.body).getPropertyValue("--muted");
+    pen.scale(2, 2);
+    pen.font = `800 ${centred ? 62 : 69}px Nunito, sans-serif`;
+    pen.fillStyle = ink ?? getComputedStyle(document.body).getPropertyValue("--muted");
     pen.textBaseline = "middle";
     pen.textAlign = align;
-    pen.fillText(text, align === "left" ? 4 : 252, 64);
+    pen.fillText(text, { left: 4, center: 64, right: 252 }[align], 66);
     const texture = new THREE.CanvasTexture(picture);
     texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = 8;
+    texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
     const plate = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.2, 1.6),
+      centred ? new THREE.PlaneGeometry(1, 1) : new THREE.PlaneGeometry(3.2, 1.6),
       new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }),
     );
     plate.rotation.x = -Math.PI / 2;
-    plate.position.set(x + (align === "left" ? 1.6 : -1.6), 0.02, z);
+    plate.position.set(x + { left: 1.6, center: 0, right: -1.6 }[align], 0.02, z);
     labels.add(plate);
+    return plate;
   };
 
+  let numbers = [];
   const drawLabels = () => {
     for (const plate of labels.children) {
       plate.geometry.dispose();
@@ -180,11 +229,27 @@ const start = (data) => {
       plate.material.dispose();
     }
     labels.clear();
-    let month = -1;
+    numbers = [];
+    dirty = true;
+    if (month) {
+      const inks = INK[light.matches ? "light" : "dark"];
+      ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].forEach((name, i) =>
+        label(name, (i - 3) * GAP, (rows / 2 + 0.35) * GAP, "center"),
+      );
+      numbers = shown.map((d) => {
+        const { x, z } = place(d);
+        const plate = label(String(d.date.getUTCDate()), x, z, "center", inks[d.level]);
+        plate.position.y = heightOf(d) + 0.01;
+        if (d.future) plate.material.opacity = 0.5;
+        return plate;
+      });
+      return;
+    }
+    let current = -1;
     let lastLabel = -9;
     for (const d of shown) {
-      if (d.date.getUTCMonth() === month) continue;
-      month = d.date.getUTCMonth();
+      if (d.date.getUTCMonth() === current) continue;
+      current = d.date.getUTCMonth();
       if (d.week - lastLabel < 3) continue;
       lastLabel = d.week;
       label(monthName.format(d.date).replace(".", ""), place(d).x - 0.5, 4.7 * GAP, "left");
@@ -193,20 +258,31 @@ const start = (data) => {
     for (const [name, weekday] of [["Пн", 1], ["Ср", 3], ["Пт", 5]]) {
       label(name, left, (weekday - 3) * GAP, "right");
     }
-    dirty = true;
   };
+
+  // Half the size of the graph on the ground.
+  const halfSize = () =>
+    month
+      ? { x: 3.5 * GAP, z: (rows / 2) * GAP }
+      : { x: ((lastWeek - shown[0].week + 1) * GAP) / 2, z: 3.5 * GAP };
 
   // Centres the whole period and fits it into a window of any shape.
   let flight = null;
   const resetView = (smooth = false) => {
     const from = { position: camera.position.clone(), target: controls.target.clone() };
     zoomLeft = 0;
-    const width = ((lastWeek - shown[0].week + 1) * GAP) / 2;
+    const half = halfSize();
+    const [xs0, zs0] = month
+      ? [[-half.x, half.x], [-half.z, half.z + 0.9 * GAP]]
+      : [[-half.x - 3, half.x], [-4 * GAP, 5.4 * GAP]];
     const top = Math.max(...shown.map(heightOf));
-    const corners = [-width - 3, width].flatMap((x) =>
-      [0, top].flatMap((y) => [-4, 5.4].map((z) => new THREE.Vector3(x, y, z * GAP))),
+    const corners = xs0.flatMap((x) =>
+      [0, top].flatMap((y) => zs0.map((z) => new THREE.Vector3(x, y, z))),
     );
-    const direction = new THREE.Vector3(-0.42, 0.62, 0.86).normalize();
+    // The calendar is seen from the front and higher, to read it like a page.
+    const direction = (
+      month ? new THREE.Vector3(-0.05, 1, 0.42) : new THREE.Vector3(-0.42, 0.62, 0.86)
+    ).normalize();
     const right = new THREE.Vector3();
     const up = new THREE.Vector3();
     const spot = new THREE.Vector3();
@@ -276,7 +352,9 @@ const start = (data) => {
           : `Больше, чем в ${share}% активных дней`,
       );
     }
-    const week = data.days.filter((x) => x.week === d.week);
+    const week = data.days.filter((x) =>
+      month ? mondayOf(x) === mondayOf(d) : x.week === d.week,
+    );
     add("span", `За неделю: ${week.reduce((sum, x) => sum + x.value, 0).toLocaleString("ru")}`);
     const known = d.repos.reduce((sum, [, n]) => sum + n, 0);
     if (known && known <= d.value) {
@@ -314,27 +392,59 @@ const start = (data) => {
   };
 
   const select = (index) => {
+    if (shown[index]?.future) index = -1;
     if (index === selected) return;
     selected = index;
     paint();
     showTip();
   };
 
-  const setRange = (weeks, smooth = true) => {
+  const monthDays = () => {
+    const days = data.days.filter((d) => monthKey(d) === month);
+    // The rest of the current month is drawn as empty tiles.
+    for (let last = days.at(-1); ; last = days.at(-1)) {
+      const date = new Date(last.date.getTime() + DAY);
+      const iso = date.toISOString().slice(0, 10);
+      if (!iso.startsWith(month)) return days;
+      days.push({ iso, date, weekday: date.getUTCDay(), value: 0, level: 0, repos: [], future: true });
+    }
+  };
+
+  const setRange = (range, smooth = true) => {
     selected = -1;
     tip.hidden = true;
-    shown = data.days.filter((d) => d.week > lastWeek - weeks);
+    month = range === "month" ? (month ?? months.at(-1)) : null;
+    if (month) {
+      shown = monthDays();
+      monthMax = Math.max(1, ...shown.map((d) => d.value));
+      rows = rowOf(shown.at(-1)) + 1;
+      const [first] = shown;
+      const name = fullMonth.format(first.date);
+      $("#month-name").textContent =
+        `${name[0].toUpperCase()}${name.slice(1)} ${first.date.getUTCFullYear()}`;
+      $("#earlier").disabled = month === months[0];
+      $("#later").disabled = month === months.at(-1);
+    } else {
+      shown = data.days.filter((d) => d.week > lastWeek - Number(range));
+    }
+    $("#month").hidden = !month;
     bars.count = shown.length;
-    showStats(shown);
+    showStats(shown.filter((d) => !d.future));
     paint();
     drawLabels();
     resetView(smooth);
     grownAt = performance.now();
     growing = !calm.matches;
     build(growing ? 0 : 1);
-    for (const button of document.querySelectorAll("[data-weeks]")) {
-      button.setAttribute("aria-pressed", String(Number(button.dataset.weeks) === weeks));
+    for (const button of document.querySelectorAll("[data-range]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.range === range));
     }
+  };
+  const turnMonth = (step) => {
+    const next = months[months.indexOf(month) + step];
+    if (!next) return;
+    month = next;
+    setRange("month");
   };
 
   const ray = new THREE.Raycaster();
@@ -396,14 +506,14 @@ const start = (data) => {
     controls.target.sub(anchor).multiplyScalar(scale).add(anchor);
     camera.position.sub(anchor).multiplyScalar(scale).add(anchor);
     // Do not let the graph drift out of the window.
-    const edge = ((lastWeek - shown[0].week + 1) * GAP) / 2;
+    const edge = halfSize();
     const free = controls.target.clone();
     const inside = (v, limit, old) => {
       const most = Math.max(limit, Math.abs(old));
       return THREE.MathUtils.clamp(v, -most, most);
     };
-    controls.target.x = inside(free.x, edge, before.x);
-    controls.target.z = inside(free.z, 5 * GAP, before.z);
+    controls.target.x = inside(free.x, edge.x, before.x);
+    controls.target.z = inside(free.z, edge.z + 1.5 * GAP, before.z);
     camera.position.add(controls.target).sub(free);
     dirty = true;
   };
@@ -461,13 +571,23 @@ const start = (data) => {
   $("#in").onclick = () => zoomCentre(-0.42);
   $("#out").onclick = () => zoomCentre(0.42);
   $("#reset").onclick = () => resetView(true);
-  for (const button of document.querySelectorAll("[data-weeks]")) {
-    button.onclick = () => setRange(Number(button.dataset.weeks));
+  $("#earlier").onclick = () => turnMonth(-1);
+  $("#later").onclick = () => turnMonth(1);
+  for (const button of document.querySelectorAll("[data-range]")) {
+    button.onclick = () => {
+      month = null;
+      setRange(button.dataset.range);
+    };
   }
   canvas.addEventListener("keydown", (e) => {
-    const step = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }[e.key];
+    const step = (
+      month
+        ? { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
+        : { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }
+    )[e.key];
     if (step) {
-      const next = selected < 0 ? shown.length - 1 : selected + step;
+      const latest = shown.findLastIndex((d) => !d.future);
+      const next = selected < 0 ? latest : Math.min(latest, selected + step);
       if (shown[next]) select(next);
     } else if (e.key === "+" || e.key === "=") zoomCentre(-0.42);
     else if (e.key === "-") zoomCentre(0.42);
@@ -485,6 +605,7 @@ const start = (data) => {
     const { clientWidth: w, clientHeight: h } = canvas;
     if (!w || !h) return;
     const before = camera.aspect;
+    sharpen();
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -492,7 +613,7 @@ const start = (data) => {
     dirty = true;
   }).observe(canvas);
 
-  setRange(26, false);
+  setRange("26", false);
   let lastFrame = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
@@ -505,6 +626,10 @@ const start = (data) => {
       build(Math.min(1, progress));
       growing = progress < 1;
     }
+    // The calendar never turns far enough for its numbers to lie sideways.
+    const turn = month && !flight ? 0.7 : Infinity;
+    controls.minAzimuthAngle = -turn;
+    controls.maxAzimuthAngle = turn;
     controls.update();
     if (!dirty) return;
     dirty = false;
@@ -520,7 +645,7 @@ $("#hint").textContent = touch
 try {
   const [data] = await Promise.all([
     load(),
-    document.fonts.load("700 20px Nunito", "Пн").catch(() => {}),
+    document.fonts.load("800 20px Nunito", "Пн").catch(() => {}),
   ]);
   try {
     start(data);

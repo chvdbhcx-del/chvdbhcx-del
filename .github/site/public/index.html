@@ -16,16 +16,21 @@
     <a id="profile" href="https://github.com/chvdbhcx-del">chvdbhcx-del на GitHub</a>
   </div>
   <div class="ranges" role="group" aria-label="Период">
-    <button data-weeks="53" aria-pressed="false">Год</button>
-    <button data-weeks="26" aria-pressed="true">Полгода</button>
-    <button data-weeks="13" aria-pressed="false">3 месяца</button>
-    <button data-weeks="5" aria-pressed="false">Месяц</button>
+    <button data-range="53" aria-pressed="false">Год</button>
+    <button data-range="26" aria-pressed="true">Полгода</button>
+    <button data-range="13" aria-pressed="false">3 месяца</button>
+    <button data-range="month" aria-pressed="false">Месяц</button>
   </div>
 </header>
 <dl id="stats"></dl>
 <main>
   <canvas id="scene" tabindex="0" aria-label="3D-график. Стрелками выбирается день, плюс и минус меняют масштаб."></canvas>
   <div id="tip" role="status" hidden></div>
+  <div id="month" hidden>
+    <button id="earlier" aria-label="Предыдущий месяц">‹</button>
+    <b id="month-name" aria-live="polite"></b>
+    <button id="later" aria-label="Следующий месяц">›</button>
+  </div>
   <div class="zoom">
     <button id="in" aria-label="Приблизить">+</button>
     <button id="out" aria-label="Отдалить">−</button>
