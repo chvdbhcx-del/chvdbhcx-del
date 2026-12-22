@@ -21,17 +21,20 @@ const MAX_HEIGHT = 9;
 const BASE_HEIGHT = 0.18;
 // Lower bars in the calendar, so that they do not hide the numbers behind.
 const MONTH_HEIGHT = 1.8;
+// Changing the period: the old bars sink, then the new ones grow in a wave.
+const SINK_TIME = 550;
+const GROW_TIME = 2800;
+const FLIGHT_TIME = 1500;
+const ease = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 const GAP = 1.16;
 
-const plural = new Intl.PluralRules("ru");
-const count = (n, one, few, many) =>
-  `${n.toLocaleString("ru")} ${{ one, few }[plural.select(n)] ?? many}`;
-const contributions = (n) => count(n, "вклад", "вклада", "вкладов");
-const utc = (options) => new Intl.DateTimeFormat("ru", { timeZone: "UTC", ...options });
+const number = (n) => n.toLocaleString("en");
+const count = (n, word) => `${number(n)} ${word}${n === 1 ? "" : "s"}`;
+const utc = (options) => new Intl.DateTimeFormat("en", { timeZone: "UTC", ...options });
 const longDate = utc({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const shortDate = utc({ day: "numeric", month: "long" });
 const monthName = utc({ month: "short" });
-const fullMonth = utc({ month: "long" });
+const fullMonth = utc({ month: "long", year: "numeric" });
 const DAY = 864e5;
 // Weeks start on Monday in the calendar, unlike in the GitHub graph.
 const mondayFirst = (d) => (d.weekday + 6) % 7;
@@ -72,13 +75,13 @@ const showStats = (days) => {
     longest = Math.max(longest, run);
   }
   const rows = [
-    ["вкладов за период", total.toLocaleString("ru")],
-    ["активных дней", `${days.filter((d) => d.value).length} из ${days.length}`],
+    ["contributions", number(total)],
+    ["active days", `${days.filter((d) => d.value).length} of ${days.length}`],
     [
-      best.value ? `лучший день, ${shortDate.format(best.date)}` : "лучший день",
-      best.value.toLocaleString("ru"),
+      best.value ? `best day, ${shortDate.format(best.date)}` : "best day",
+      number(best.value),
     ],
-    ["самая длинная серия", count(longest, "день", "дня", "дней")],
+    ["longest streak", count(longest, "day")],
   ];
   $("#stats").replaceChildren(
     ...rows.map(([name, value]) => {
@@ -123,7 +126,7 @@ const start = (data) => {
 
   const geometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.7 });
-  const bars = new THREE.InstancedMesh(geometry, material, data.days.length);
+  const bars = new THREE.InstancedMesh(geometry, material, data.days.length + 31);
   bars.frustumCulled = false;
   scene.add(bars);
   const labels = new THREE.Group();
@@ -141,6 +144,11 @@ const start = (data) => {
   let selected = -1;
   let grownAt = 0;
   let growing = true;
+  let sinkingSince = 0;
+  let goal = null; // the period that was asked for, while the old one sinks
+  let changed = () => true; // days that are not in both periods
+  const raised = []; // how far each bar has grown, 0 to 1
+  const spreadOut = []; // the same for the size of its tile
   // How much zoom is still to be played, as a logarithm of the distance.
   let zoomLeft = 0;
   let dirty = true;
@@ -163,19 +171,38 @@ const start = (data) => {
     dirty = true;
   };
 
-  const build = (progress) => {
-    shown.forEach((d, i) => {
-      const { x, z } = place(d);
-      const delay = month ? rowOf(d) * 0.05 : ((d.week - shown[0].week) / 53) * 0.5;
-      const t = Math.min(1, Math.max(0, (progress - delay) / 0.5));
-      const height = BASE_HEIGHT + (heightOf(d) - BASE_HEIGHT) * (1 - (1 - t) ** 3);
-      matrix.makeScale(1, height, 1).setPosition(x, 0, z);
-      bars.setMatrixAt(i, matrix);
-      if (numbers[i]) numbers[i].position.y = height + 0.01;
-    });
+  const stand = (i, up, tile) => {
+    const d = shown[i];
+    const { x, z } = place(d);
+    const height = Math.max(0.001, BASE_HEIGHT * tile + (heightOf(d) - BASE_HEIGHT) * up);
+    const side = Math.max(0.001, tile);
+    matrix.makeScale(side, height, side).setPosition(x, 0, z);
+    bars.setMatrixAt(i, matrix);
+    if (numbers[i]) numbers[i].position.y = height + 0.01;
+  };
+  const stood = (visible) => {
+    for (const plate of labels.children) {
+      plate.material.opacity = visible * (plate.userData.opacity ?? 1);
+    }
     bars.instanceMatrix.needsUpdate = true;
     bars.computeBoundingSphere();
     dirty = true;
+  };
+  const grow = (progress) => {
+    const weeks = lastWeek - shown[0].week + 1;
+    shown.forEach((d, i) => {
+      const delay = month ? rowOf(d) * 0.08 : ((d.week - shown[0].week) / weeks) * 0.5;
+      const t = Math.min(1, Math.max(0, (progress - delay) / 0.5));
+      raised[i] = ease(t);
+      spreadOut[i] = changed(d) ? ease(Math.min(1, t * 2.5)) : 1;
+      stand(i, raised[i], spreadOut[i]);
+    });
+    stood(ease(Math.min(1, progress * 2.5)));
+  };
+  const sink = (progress) => {
+    const left = 1 - ease(progress);
+    shown.forEach((d, i) => stand(i, raised[i] * left, spreadOut[i] * (changed(d) ? left : 1)));
+    stood(left);
   };
 
   const label = (text, x, z, align, ink) => {
@@ -215,14 +242,14 @@ const start = (data) => {
     dirty = true;
     if (month) {
       const inks = INK[light.matches ? "light" : "dark"];
-      ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].forEach((name, i) =>
+      ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].forEach((name, i) =>
         label(name, (i - 3) * GAP, (rows / 2 + 0.35) * GAP, "center"),
       );
       numbers = shown.map((d) => {
         const { x, z } = place(d);
         const plate = label(String(d.date.getUTCDate()), x, z, "center", inks[d.level]);
         plate.position.y = heightOf(d) + 0.01;
-        if (d.future) plate.material.opacity = 0.5;
+        if (d.future) plate.userData.opacity = 0.5;
         return plate;
       });
       return;
@@ -234,10 +261,10 @@ const start = (data) => {
       current = d.date.getUTCMonth();
       if (d.week - lastLabel < 3) continue;
       lastLabel = d.week;
-      label(monthName.format(d.date).replace(".", ""), place(d).x - 0.5, 4.7 * GAP, "left");
+      label(monthName.format(d.date), place(d).x - 0.5, 4.7 * GAP, "left");
     }
     const left = place(shown[0]).x - 0.8;
-    for (const [name, weekday] of [["Пн", 1], ["Ср", 3], ["Пт", 5]]) {
+    for (const [name, weekday] of [["Mon", 1], ["Wed", 3], ["Fri", 5]]) {
       label(name, left, (weekday - 3) * GAP, "right");
     }
   };
@@ -304,8 +331,8 @@ const start = (data) => {
   };
   const fly = (now) => {
     if (!flight) return;
-    const t = Math.min(1, (now - flight.startedAt) / 700);
-    const eased = 1 - (1 - t) ** 4;
+    const t = Math.min(1, (now - flight.startedAt) / FLIGHT_TIME);
+    const eased = ease(t);
     camera.position.lerpVectors(flight.from.position, flight.to.position, eased);
     controls.target.lerpVectors(flight.from.target, flight.to.target, eased);
     if (t === 1) flight = null;
@@ -322,7 +349,7 @@ const start = (data) => {
       parent.push?.(el) ?? parent.append(el);
       return el;
     };
-    add("b", d.value ? contributions(d.value) : "Нет вкладов");
+    add("b", d.value ? count(d.value, "contribution") : "No contributions");
     add("span", longDate.format(d.date));
     if (d.value) {
       const lower = active.filter((v) => v < d.value).length;
@@ -330,27 +357,27 @@ const start = (data) => {
       add(
         "span",
         d.value === maxValue
-          ? "Самый активный день за год"
-          : `Больше, чем в ${share}% активных дней`,
+          ? "The most active day of the year"
+          : `More than on ${share}% of active days`,
       );
     }
     const week = data.days.filter((x) =>
       month ? mondayOf(x) === mondayOf(d) : x.week === d.week,
     );
-    add("span", `За неделю: ${week.reduce((sum, x) => sum + x.value, 0).toLocaleString("ru")}`);
+    add("span", `Week total: ${number(week.reduce((sum, x) => sum + x.value, 0))}`);
     const known = d.repos.reduce((sum, [, n]) => sum + n, 0);
     if (known && known <= d.value) {
       const list = document.createElement("ul");
       const item = (name, n) => {
         const li = document.createElement("li");
         const value = document.createElement("i");
-        value.textContent = n.toLocaleString("ru");
+        value.textContent = number(n);
         li.append(name, value);
         list.append(li);
       };
       d.repos.slice(0, 4).forEach(([name, n]) => item(name, n));
       const rest = d.value - d.repos.slice(0, 4).reduce((sum, [, n]) => sum + n, 0);
-      if (rest) item("остальное", rest);
+      if (rest) item("other", rest);
       lines.push(list);
     }
     tip.replaceChildren(...lines);
@@ -381,52 +408,77 @@ const start = (data) => {
     showTip();
   };
 
-  const monthDays = () => {
-    const days = data.days.filter((d) => monthKey(d) === month);
+  const monthDays = (key) => {
+    const days = data.days.filter((d) => monthKey(d) === key);
     // The rest of the current month is drawn as empty tiles.
     for (let last = days.at(-1); ; last = days.at(-1)) {
       const date = new Date(last.date.getTime() + DAY);
       const iso = date.toISOString().slice(0, 10);
-      if (!iso.startsWith(month)) return days;
+      if (!iso.startsWith(key)) return days;
       days.push({ iso, date, weekday: date.getUTCDay(), value: 0, level: 0, repos: [], future: true });
     }
   };
 
-  const setRange = (range, smooth = true) => {
+  // Takes "53", "26" or "13" weeks, or a month such as "2026-12".
+  const setRange = (range) => {
+    const key = range.includes("-") ? range : null;
+    const days = key
+      ? monthDays(key)
+      : data.days.filter((d) => d.week > lastWeek - Number(range));
     selected = -1;
     tip.hidden = true;
-    month = range === "month" ? (month ?? months.at(-1)) : null;
+    showStats(days.filter((d) => !d.future));
+    $("#month").hidden = !key;
+    if (key) {
+      $("#month-name").textContent = fullMonth.format(days[0].date);
+      $("#earlier").disabled = key === months[0];
+      $("#later").disabled = key === months.at(-1);
+    }
+    for (const button of document.querySelectorAll("[data-range]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.range === (key ? "month" : range)));
+    }
+    const again = Boolean(goal);
+    goal = { key, days };
+    const both = new Set(key || month ? [] : days.map((d) => d.iso));
+    const before = new Set(shown.map((d) => d.iso));
+    changed = (d) => !both.has(d.iso) || !before.has(d.iso);
+    if (!shown.length || calm.matches) {
+      arrive();
+    } else if (!again) {
+      growing = false;
+      sinkingSince = performance.now();
+    }
+    paint();
+  };
+  const arrive = () => {
+    const first = !shown.length;
+    const layout = month;
+    const oldX = first ? 0 : place(data.days.at(-1)).x;
+    sinkingSince = 0;
+    month = goal.key;
+    shown = goal.days;
+    goal = null;
     if (month) {
-      shown = monthDays();
       monthMax = Math.max(1, ...shown.map((d) => d.value));
       rows = rowOf(shown.at(-1)) + 1;
-      const [first] = shown;
-      const name = fullMonth.format(first.date);
-      $("#month-name").textContent =
-        `${name[0].toUpperCase()}${name.slice(1)} ${first.date.getUTCFullYear()}`;
-      $("#earlier").disabled = month === months[0];
-      $("#later").disabled = month === months.at(-1);
-    } else {
-      shown = data.days.filter((d) => d.week > lastWeek - Number(range));
     }
-    $("#month").hidden = !month;
     bars.count = shown.length;
-    showStats(shown.filter((d) => !d.future));
+    if (!first && !month && !layout) {
+      // The graph is centred anew. Moving the camera along keeps it still.
+      const shift = place(data.days.at(-1)).x - oldX;
+      camera.position.x += shift;
+      controls.target.x += shift;
+    }
     paint();
     drawLabels();
-    resetView(smooth);
+    resetView(!first);
     grownAt = performance.now();
     growing = !calm.matches;
-    build(growing ? 0 : 1);
-    for (const button of document.querySelectorAll("[data-range]")) {
-      button.setAttribute("aria-pressed", String(button.dataset.range === range));
-    }
+    grow(growing ? 0 : 1);
   };
   const turnMonth = (step) => {
-    const next = months[months.indexOf(month) + step];
-    if (!next) return;
-    month = next;
-    setRange("month");
+    const next = months[months.indexOf(goal ? goal.key : month) + step];
+    if (next) setRange(next);
   };
 
   const ray = new THREE.Raycaster();
@@ -556,10 +608,8 @@ const start = (data) => {
   $("#earlier").onclick = () => turnMonth(-1);
   $("#later").onclick = () => turnMonth(1);
   for (const button of document.querySelectorAll("[data-range]")) {
-    button.onclick = () => {
-      month = null;
-      setRange(button.dataset.range);
-    };
+    const { range } = button.dataset;
+    button.onclick = () => setRange(range === "month" ? months.at(-1) : range);
   }
   canvas.addEventListener("keydown", (e) => {
     const step = (
@@ -595,7 +645,7 @@ const start = (data) => {
     dirty = true;
   }).observe(canvas);
 
-  setRange("26", false);
+  setRange("26");
   let lastFrame = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
@@ -603,13 +653,17 @@ const start = (data) => {
     lastFrame = now;
     fly(now);
     playZoom(seconds);
-    if (growing) {
-      const progress = (performance.now() - grownAt) / 1100;
-      build(Math.min(1, progress));
+    if (sinkingSince) {
+      const progress = Math.min(1, (now - sinkingSince) / SINK_TIME);
+      sink(progress);
+      if (progress === 1) arrive();
+    } else if (growing) {
+      const progress = (now - grownAt) / GROW_TIME;
+      grow(Math.min(1, Math.max(0, progress)));
       growing = progress < 1;
     }
     // The calendar never turns far enough for its numbers to lie sideways.
-    const turn = month && !flight ? 0.7 : Infinity;
+    const turn = month && !flight && !sinkingSince ? 0.7 : Infinity;
     controls.minAzimuthAngle = -turn;
     controls.maxAzimuthAngle = turn;
     controls.update();
@@ -621,21 +675,21 @@ const start = (data) => {
 };
 
 $("#hint").textContent = touch
-  ? "Один палец вращает, два приближают. Нажмите на столбик, чтобы увидеть день."
-  : "Тяните, чтобы вращать. Колесо приближает, правая кнопка двигает.";
+  ? "One finger rotates, two zoom. Tap a bar to see the day."
+  : "Drag to rotate, scroll to zoom, right-drag to move.";
 
 try {
   const [data] = await Promise.all([
     load(),
-    document.fonts.load("800 20px Nunito", "Пн").catch(() => {}),
+    document.fonts.load("800 20px Nunito", "Mon").catch(() => {}),
   ]);
   try {
     start(data);
   } catch (error) {
     console.error(error);
-    fail("Браузер не смог показать 3D. Обычная картинка есть в профиле на GitHub.");
+    fail("This browser could not show 3D. A still picture is in the GitHub profile.");
   }
 } catch (error) {
   console.error(error);
-  fail("Не получилось загрузить данные. Обновите страницу.");
+  fail("Could not load the data. Please refresh the page.");
 }

@@ -16,12 +16,12 @@
       "#a4500a"
     ],
     "l10n": {
-      "commit": "Коммиты",
-      "repo": "Репозитории",
-      "review": "Ревью",
-      "pullreq": "Пул-реквесты",
-      "issue": "Задачи",
-      "contrib": "вкладов за год"
+      "commit": "Commits",
+      "repo": "Repositories",
+      "review": "Reviews",
+      "pullreq": "Pull requests",
+      "issue": "Issues",
+      "contrib": "contributions this year"
     }
   },
   {
@@ -41,12 +41,12 @@
       "#ffc861"
     ],
     "l10n": {
-      "commit": "Коммиты",
-      "repo": "Репозитории",
-      "review": "Ревью",
-      "pullreq": "Пул-реквесты",
-      "issue": "Задачи",
-      "contrib": "вкладов за год"
+      "commit": "Commits",
+      "repo": "Repositories",
+      "review": "Reviews",
+      "pullreq": "Pull requests",
+      "issue": "Issues",
+      "contrib": "contributions this year"
     }
   }
 ]
