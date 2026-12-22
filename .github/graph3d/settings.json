@@ -21,7 +21,7 @@
       "review": "Reviews",
       "pullreq": "Pull requests",
       "issue": "Issues",
-      "contrib": "contributions this year"
+      "contrib": "contributions"
     }
   },
   {
@@ -46,7 +46,7 @@
       "review": "Reviews",
       "pullreq": "Pull requests",
       "issue": "Issues",
-      "contrib": "contributions this year"
+      "contrib": "contributions"
     }
   }
 ]
