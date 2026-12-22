@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/header.svg" width="100%" alt="chvdbhcx-del">
+</p>
+
 <h2 align="center">Технологии</h2>
 
 <p align="center">
@@ -18,12 +22,22 @@
 <img src="assets/tech/githubactions.svg" width="44" alt="GitHub Actions" title="GitHub Actions">
 </p>
 
-<h2 align="center">Pac-Man</h2>
+<h2 align="center">Активность</h2>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/chvdbhcx-del/chvdbhcx-del/output/pacman-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/chvdbhcx-del/chvdbhcx-del/output/pacman.svg">
-    <img alt="Pac-Man ест мой график активности" src="https://raw.githubusercontent.com/chvdbhcx-del/chvdbhcx-del/output/pacman.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/chvdbhcx-del/chvdbhcx-del/output/graph3d-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/chvdbhcx-del/chvdbhcx-del/output/graph3d.svg">
+    <img alt="Мой график активности в 3D" src="https://raw.githubusercontent.com/chvdbhcx-del/chvdbhcx-del/output/graph3d.svg">
+  </picture>
+</p>
+
+<h2 align="center">Bomberman</h2>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/chvdbhcx-del/chvdbhcx-del/output/bomberman-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/chvdbhcx-del/chvdbhcx-del/output/bomberman.svg">
+    <img alt="Bomberman взрывает мой график активности" src="https://raw.githubusercontent.com/chvdbhcx-del/chvdbhcx-del/output/bomberman.svg">
   </picture>
 </p>

@@ -1,0 +1,52 @@
+[
+  {
+    "type": "normal",
+    "fileName": "light.svg",
+    "backgroundColor": "#00000000",
+    "foregroundColor": "#1f2328",
+    "strongColor": "#b9620c",
+    "weakColor": "#8c959f",
+    "radarColor": "#e0861a",
+    "growingAnimation": true,
+    "contribColors": [
+      "#ebedf0",
+      "#ffdf9e",
+      "#ffc04d",
+      "#e0861a",
+      "#a4500a"
+    ],
+    "l10n": {
+      "commit": "Коммиты",
+      "repo": "Репозитории",
+      "review": "Ревью",
+      "pullreq": "Pull requests",
+      "issue": "Issues",
+      "contrib": "вкладов за год"
+    }
+  },
+  {
+    "type": "normal",
+    "fileName": "dark.svg",
+    "backgroundColor": "#00000000",
+    "foregroundColor": "#f0f6fc",
+    "strongColor": "#f2a73b",
+    "weakColor": "#6e7681",
+    "radarColor": "#e0861a",
+    "growingAnimation": true,
+    "contribColors": [
+      "#21262d",
+      "#6b3f0c",
+      "#a8620f",
+      "#e0861a",
+      "#ffc861"
+    ],
+    "l10n": {
+      "commit": "Коммиты",
+      "repo": "Репозитории",
+      "review": "Ревью",
+      "pullreq": "Pull requests",
+      "issue": "Issues",
+      "contrib": "вкладов за год"
+    }
+  }
+]
