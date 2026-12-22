@@ -19,8 +19,8 @@
       "commit": "Коммиты",
       "repo": "Репозитории",
       "review": "Ревью",
-      "pullreq": "Pull requests",
-      "issue": "Issues",
+      "pullreq": "Пул-реквесты",
+      "issue": "Задачи",
       "contrib": "вкладов за год"
     }
   },
@@ -44,8 +44,8 @@
       "commit": "Коммиты",
       "repo": "Репозитории",
       "review": "Ревью",
-      "pullreq": "Pull requests",
-      "issue": "Issues",
+      "pullreq": "Пул-реквесты",
+      "issue": "Задачи",
       "contrib": "вкладов за год"
     }
   }
