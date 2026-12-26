@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>chvdbhcx-del contribution graph</title>
+<meta name="description" content="Interactive 3D graph of GitHub contributions">
+<meta name="color-scheme" content="dark light">
+<link rel="stylesheet" href="style.css?v=d6d77c71">
+<script type="module" src="app.js?v=d6d77c71"></script>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Contribution graph</h1>
+    <a id="profile" href="https://github.com/chvdbhcx-del">chvdbhcx-del on GitHub</a>
+  </div>
+  <div class="ranges" role="group" aria-label="Period">
+    <button data-range="53" aria-pressed="false">Year</button>
+    <button data-range="26" aria-pressed="true">6 months</button>
+    <button data-range="13" aria-pressed="false">3 months</button>
+    <button data-range="month" aria-pressed="false">Month</button>
+  </div>
+</header>
+<dl id="stats"></dl>
+<main>
+  <canvas id="scene" tabindex="0" aria-label="3D graph. Arrow keys pick a day, plus and minus zoom."></canvas>
+  <div id="tip" role="status" hidden></div>
+  <div id="month" hidden>
+    <button id="earlier" aria-label="Previous month">‹</button>
+    <b id="month-name" aria-live="polite"></b>
+    <button id="later" aria-label="Next month">›</button>
+  </div>
+  <div class="zoom">
+    <button id="in" aria-label="Zoom in">+</button>
+    <button id="out" aria-label="Zoom out">−</button>
+    <button id="reset" aria-label="Reset the view">⟲</button>
+  </div>
+  <p id="hint"></p>
+  <p id="message" hidden></p>
+</main>
+</body>
+</html>
